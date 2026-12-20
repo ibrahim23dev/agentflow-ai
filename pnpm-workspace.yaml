@@ -1,0 +1,22 @@
+packages:
+  - apps/*
+  - packages/*
+strictPeerDependencies: true
+autoInstallPeers: false
+engineStrict: true
+saveExact: true
+minimumReleaseAge: 1440
+allowBuilds:
+  argon2: true
+  '@nestjs/core': false
+  '@prisma/engines': true
+  prisma: true
+  sharp: true
+  unrs-resolver: true
+  '@parcel/watcher': false
+  '@scarf/scarf': false
+  msgpackr-extract: false
+# Targeted security patches for exact vulnerable upstream pins; remove when upstream updates.
+overrides:
+  '@prisma/config@7.10.1>effect': 3.22.1
+  'bullmq@5.81.6>semver': 7.8.6

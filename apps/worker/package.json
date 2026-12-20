@@ -1,0 +1,21 @@
+{
+  "name": "@agentflow/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "concurrently -k \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"node --watch --env-file=../../.env dist/main.js\"",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@agentflow/config": "workspace:*",
+    "@agentflow/contracts": "workspace:*",
+    "@agentflow/database": "workspace:*",
+    "bullmq": "5.81.6",
+    "ioredis": "5.11.1",
+    "@agentflow/domain": "workspace:*",
+    "@agentflow/ai": "workspace:*"
+  }
+}

@@ -1,6 +1,8 @@
 # Database design
 
-Status: proposed logical model, not a Prisma schema or applied migration. See [architecture](architecture.md) for release lines and [security](security.md) for authorization.
+Current implementation: [database and password authentication](database-authentication.md) supersedes the original OIDC, model-name and role proposals below where they differ. The implemented roles are OWNER/ADMIN/MANAGER/OPERATOR/VIEWER. Current executed results are recorded separately in [verification](database-auth-verification.md).
+
+Status: proposed target logical model. Phase 1 configures an empty Prisma application schema, PostgreSQL adapter and restricted local runtime role; no business models or migrations are applied. See [Phase 1 verification](phase-1-verification.md). See [architecture](architecture.md) for release lines and [security](security.md) for authorization.
 
 ## Storage and tenancy
 
@@ -38,30 +40,30 @@ Diagram relationships are logical; composite keys and nullable relationships are
 
 All tenant entities include `organization_id`, `id`, `created_at`; mutable entities add `updated_at`, `version` where needed.
 
-| Entity | Important fields and invariants |
-| --- | --- |
-| Organization | name, status; no billing/subscription assumptions. |
-| User / Identity | unique provider issuer + subject; display name and contact email. Email alone is not an identity key. |
-| Session | user ID, hashed opaque token, expiry, revoked_at; no plaintext token storage. |
-| Membership | user ID, role `OWNER/ADMIN/MEMBER/APPROVER/VIEWER`, status; one active role per membership in proposed MVP. |
-| SalesRequest | creator, source `MANUAL/API`, original text, subject, optional sender email, submitted_at. Original input immutable. Bounds in API contracts. |
-| Lead | source request, extracted contact fields, requirements JSON validated by versioned schema, correction metadata. Unique organization + source request prevents retries creating extra leads. Do not globally deduplicate people by email. |
-| Product | unique organization + SKU, name, description, active, price amount, currency, unit label, catalog version. Soft-deactivate referenced products. No inventory promise. |
-| PolicyVersion | unique organization + version, configuration schema version, validated immutable settings, author, effective time. Cannot become active if required rules/rounding are missing. |
-| Quotation | lead, current revision, lifecycle status, creator. One quote per request for proposed MVP; enforce through source request uniqueness. |
-| QuoteRevision | quotation, revision number, currency, policy version, decimal subtotal/total, creator; immutable once submitted for approval. Unique organization + quotation + revision. |
-| QuoteLine | revision, product ID, SKU/description/unit/price snapshots, quantity, rounded line total; unique revision + line number. Product updates cannot silently change approved snapshots. |
-| WorkflowRun | request, workflow version, state, current step, current quote revision, next action time, correlation ID. One initial run per request in MVP; retries resume the same run. |
-| AgentStep | run, step key, generation, status, input/output references, schema/prompt/model versions, completion time, lease owner/until, fencing version. Unique run + step key + generation. |
-| StepAttempt | step, attempt number, provider response/request IDs if available, token usage, estimated cost with rate-card version, error code, start/end timestamps. Unique step + attempt number. Provider costs may be uncertain after timeouts. |
-| ValidationResult | run, quote revision, policy version, catalog snapshot/version references, passed flag, structured rule results. Immutable evidence; must pass to request approval. |
-| ApprovalRequest | run, validation result, exact quote revision, status `PENDING/APPROVED/REJECTED/INVALIDATED`; optional future expiry is not an MVP requirement. Partial unique index permits one pending approval per run. |
-| ApprovalDecision | approval request, actor user/membership role snapshot, outcome, reason, decided_at. Unique approval request; immutable. |
-| EmailDraft | run, approved decision/revision, recipient proposal, subject, text body, draft schema/prompt version. Unique approval decision in MVP. Prepared, never sent. |
-| AuditEvent | actor type/ID, action, resource references, correlation ID, redacted metadata, occurrence time. Append-only through restricted DB permissions. |
-| OutboxEvent | type, schema version, aggregate ID/version, minimal payload references, available_at, lease_until, publish attempts, published_at; event ID immutable. |
-| ProcessedEvent | organization + event ID + consumer key unique; mark handled in the same transaction as effects. Does not replace step fencing for long-running calls. |
-| IdempotencyRecord | user, organization, method/route, key, canonical body hash, response status/body or resource reference, created_at, expires_at. Unique organization + user + method/route + key. |
+| Entity            | Important fields and invariants                                                                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organization      | name, status; no billing/subscription assumptions.                                                                                                                                                                                       |
+| User / Identity   | unique provider issuer + subject; display name and contact email. Email alone is not an identity key.                                                                                                                                    |
+| Session           | user ID, hashed opaque token, expiry, revoked_at; no plaintext token storage.                                                                                                                                                            |
+| Membership        | user ID, role `OWNER/ADMIN/MEMBER/APPROVER/VIEWER`, status; one active role per membership in proposed MVP.                                                                                                                              |
+| SalesRequest      | creator, source `MANUAL/API`, original text, subject, optional sender email, submitted_at. Original input immutable. Bounds in API contracts.                                                                                            |
+| Lead              | source request, extracted contact fields, requirements JSON validated by versioned schema, correction metadata. Unique organization + source request prevents retries creating extra leads. Do not globally deduplicate people by email. |
+| Product           | unique organization + SKU, name, description, active, price amount, currency, unit label, catalog version. Soft-deactivate referenced products. No inventory promise.                                                                    |
+| PolicyVersion     | unique organization + version, configuration schema version, validated immutable settings, author, effective time. Cannot become active if required rules/rounding are missing.                                                          |
+| Quotation         | lead, current revision, lifecycle status, creator. One quote per request for proposed MVP; enforce through source request uniqueness.                                                                                                    |
+| QuoteRevision     | quotation, revision number, currency, policy version, decimal subtotal/total, creator; immutable once submitted for approval. Unique organization + quotation + revision.                                                                |
+| QuoteLine         | revision, product ID, SKU/description/unit/price snapshots, quantity, rounded line total; unique revision + line number. Product updates cannot silently change approved snapshots.                                                      |
+| WorkflowRun       | request, workflow version, state, current step, current quote revision, next action time, correlation ID. One initial run per request in MVP; retries resume the same run.                                                               |
+| AgentStep         | run, step key, generation, status, input/output references, schema/prompt/model versions, completion time, lease owner/until, fencing version. Unique run + step key + generation.                                                       |
+| StepAttempt       | step, attempt number, provider response/request IDs if available, token usage, estimated cost with rate-card version, error code, start/end timestamps. Unique step + attempt number. Provider costs may be uncertain after timeouts.    |
+| ValidationResult  | run, quote revision, policy version, catalog snapshot/version references, passed flag, structured rule results. Immutable evidence; must pass to request approval.                                                                       |
+| ApprovalRequest   | run, validation result, exact quote revision, status `PENDING/APPROVED/REJECTED/INVALIDATED`; optional future expiry is not an MVP requirement. Partial unique index permits one pending approval per run.                               |
+| ApprovalDecision  | approval request, actor user/membership role snapshot, outcome, reason, decided_at. Unique approval request; immutable.                                                                                                                  |
+| EmailDraft        | run, approved decision/revision, recipient proposal, subject, text body, draft schema/prompt version. Unique approval decision in MVP. Prepared, never sent.                                                                             |
+| AuditEvent        | actor type/ID, action, resource references, correlation ID, redacted metadata, occurrence time. Append-only through restricted DB permissions.                                                                                           |
+| OutboxEvent       | type, schema version, aggregate ID/version, minimal payload references, available_at, lease_until, publish attempts, published_at; event ID immutable.                                                                                   |
+| ProcessedEvent    | organization + event ID + consumer key unique; mark handled in the same transaction as effects. Does not replace step fencing for long-running calls.                                                                                    |
+| IdempotencyRecord | user, organization, method/route, key, canonical body hash, response status/body or resource reference, created_at, expires_at. Unique organization + user + method/route + key.                                                         |
 
 JSONB is for versioned structured agent evidence and rule details; enforce schemas at runtime. Do not put searchable identity, money, relationships or primary workflow state only inside JSON. Raw provider payload storage is disabled by default; retain only redacted, bounded evidence as defined by approved retention.
 
@@ -98,3 +100,11 @@ Audit writes are atomic with protected business changes; if audit persistence fa
 Back up PostgreSQL, use production PITR, and restore to an isolated environment as a release gate. Redis recovery relies on re-enqueuing DB intent; AOF alone is not a workflow recovery strategy. RPO/RTO and backup retention are unresolved targets, not guarantees.
 
 Acceptance: migrations enforce cross-tenant foreign keys, invalid money and duplicate effects; RLS rejects missing/wrong tenant context; simultaneous decisions produce one winner; killed workers recover without duplicate lead/quote/draft; restored DB can rebuild outstanding queue work.
+
+## Implemented agent runtime update
+
+The bounded six-agent workflow is now implemented. [Runtime contracts and decisions](agent-runtime.md) supersede earlier proposals for this phase; [verification evidence](agent-runtime-verification.md) records executed checks. An additive fourth migration introduces execution leases/fences/budgets, handoffs, inventory evidence, usage reservations and draft metadata while retaining the 22 models and existing tenant constraints. External email delivery remains out of scope.
+
+## Asynchronous execution update
+
+The [implemented five-queue delivery layer](asynchronous-workflows.md) now supersedes earlier queue/recovery proposals. It adds durable dead letters, controlled retry/cancellation, progress SSE, scheduled internal reminders and explicitly enabled local Mailpit capture. Real customer delivery remains unavailable. See [failure recovery demonstration](failure-recovery-demo.md) and [current verification](async-verification.md).

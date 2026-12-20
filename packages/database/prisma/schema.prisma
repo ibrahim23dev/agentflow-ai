@@ -1,0 +1,610 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  OPERATOR
+  VIEWER
+}
+
+enum LeadStatus {
+  NEW
+  QUALIFIED
+  ARCHIVED
+}
+
+enum QuotationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum MessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum ExecutionStatus {
+  NEEDS_INPUT
+  QUEUED
+  RUNNING
+  WAITING_APPROVAL
+  COMPLETED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INVALIDATED
+}
+
+model User {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  email           String           @unique @db.VarChar(254)
+  name            String           @db.VarChar(200)
+  passwordHash    String
+  passwordVersion Int              @default(1)
+  disabledAt      DateTime?        @db.Timestamptz(3)
+  deletedAt       DateTime?        @db.Timestamptz(3)
+  memberships     Membership[]
+  sessions        RefreshSession[]
+}
+
+model Organization {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  name                 String          @db.VarChar(200)
+  slug                 String          @unique @db.VarChar(100)
+  version              Int             @default(1)
+  deletedAt            DateTime?       @db.Timestamptz(3)
+  membershipRecords    Membership[]
+  customerRecords      Customer[]
+  leadRecords          Lead[]
+  productRecords       Product[]
+  quotationRecords     Quotation[]
+  quotationItemRecords QuotationItem[]
+  conversationRecords  Conversation[]
+  messageRecords       Message[]
+  agentRecords         Agent[]
+  agentRunRecords      AgentRun[]
+  agentStepRecords     AgentStep[]
+  toolCallRecords      ToolCall[]
+  workflowRecords      Workflow[]
+  workflowRunRecords   WorkflowRun[]
+  approvalRecords      Approval[]
+  auditLogRecords      AuditLog[]
+  aIUsageRecords       AIUsage[]
+  promptVersionRecords PromptVersion[]
+  outboxEventRecords   OutboxEvent[]
+}
+
+model Membership {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId     String        @db.Uuid
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userId             String        @db.Uuid
+  role               Role
+  active             Boolean       @default(true)
+  version            Int           @default(1)
+  user               User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workflowRuns       WorkflowRun[] @relation("WorkflowInitiator")
+  quotations         Quotation[]   @relation("QuoteAuthor")
+  requestedApprovals Approval[]    @relation("ApprovalRequester")
+  decidedApprovals   Approval[]    @relation("ApprovalDecider")
+  messages           Message[]     @relation("MessageAuthor")
+  auditLogs          AuditLog[]
+
+  @@unique([organizationId, userId])
+  @@unique([organizationId, id])
+  @@index([userId, active])
+  @@index([organizationId, role, active])
+  @@index([organizationId, createdAt, id])
+}
+
+model RefreshSession {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  userId      String          @db.Uuid
+  familyId    String          @db.Uuid
+  tokenHash   String          @unique @db.Char(64)
+  parentId    String?         @unique @db.Uuid
+  expiresAt   DateTime        @db.Timestamptz(3)
+  rotatedAt   DateTime?       @db.Timestamptz(3)
+  revokedAt   DateTime?       @db.Timestamptz(3)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      RefreshSession? @relation("SessionRotation", fields: [parentId, userId, familyId], references: [id, userId, familyId], onDelete: Restrict)
+  replacement RefreshSession? @relation("SessionRotation")
+
+  @@unique([id, userId, familyId])
+  @@unique([parentId, userId, familyId])
+  @@index([userId, revokedAt, expiresAt])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model Customer {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId    String         @db.Uuid
+  organization      Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name              String         @db.VarChar(200)
+  email             String?        @db.VarChar(254)
+  externalReference String?        @db.VarChar(100)
+  deletedAt         DateTime?      @db.Timestamptz(3)
+  version           Int            @default(1)
+  leads             Lead[]
+  quotations        Quotation[]
+  conversations     Conversation[]
+
+  @@unique([organizationId, externalReference])
+  @@unique([organizationId, id])
+  @@index([organizationId, email])
+  @@index([organizationId, createdAt, id])
+}
+
+model Lead {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String         @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customerId     String?        @db.Uuid
+  summary        String
+  status         LeadStatus     @default(NEW)
+  idempotencyKey String?        @db.VarChar(128)
+  version        Int            @default(1)
+  customer       Customer?      @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  quotations     Quotation[]
+  conversations  Conversation[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, createdAt, id])
+}
+
+model Product {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId     String          @db.Uuid
+  organization       Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sku                String          @db.VarChar(100)
+  name               String          @db.VarChar(200)
+  description        String          @default("")
+  unit               String          @db.VarChar(50)
+  unitPrice          Decimal         @db.Decimal(19, 4)
+  currency           String          @db.VarChar(3)
+  active             Boolean         @default(true)
+  deletedAt          DateTime?       @db.Timestamptz(3)
+  version            Int             @default(1)
+  idempotencyKey     String?         @db.VarChar(128)
+  requestHash        String?         @db.Char(64)
+  items              QuotationItem[]
+  availableQuantity  Decimal?        @db.Decimal(19, 6)
+  inventoryUpdatedAt DateTime?       @db.Timestamptz(3)
+
+  @@unique([organizationId, sku])
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, active])
+  @@index([organizationId, createdAt, id])
+}
+
+model Quotation {
+  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt             DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId        String          @db.Uuid
+  organization          Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customerId            String          @db.Uuid
+  leadId                String?         @db.Uuid
+  createdByMembershipId String          @db.Uuid
+  quoteGroupId          String          @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number                String          @db.VarChar(100)
+  revision              Int             @default(1)
+  version               Int             @default(1)
+  status                QuotationStatus @default(DRAFT)
+  currency              String          @db.VarChar(3)
+  subtotal              Decimal         @db.Decimal(19, 4)
+  total                 Decimal         @db.Decimal(19, 4)
+  idempotencyKey        String?         @db.VarChar(128)
+  customer              Customer        @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  lead                  Lead?           @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
+  createdBy             Membership      @relation("QuoteAuthor", fields: [organizationId, createdByMembershipId], references: [organizationId, id], onDelete: Restrict)
+  items                 QuotationItem[]
+  approvals             Approval[]
+
+  @@unique([organizationId, quoteGroupId, revision])
+  @@unique([organizationId, number, revision])
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId])
+  @@index([organizationId, leadId])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, createdAt, id])
+}
+
+model QuotationItem {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  quotationId    String       @db.Uuid
+  productId      String       @db.Uuid
+  lineNumber     Int
+  sku            String       @db.VarChar(100)
+  description    String
+  quantity       Decimal      @db.Decimal(19, 6)
+  unitPrice      Decimal      @db.Decimal(19, 4)
+  lineTotal      Decimal      @db.Decimal(19, 4)
+  currency       String       @db.VarChar(3)
+  quotation      Quotation    @relation(fields: [organizationId, quotationId], references: [organizationId, id], onDelete: Restrict)
+  product        Product      @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, quotationId, lineNumber])
+  @@unique([organizationId, id])
+  @@index([organizationId, productId])
+  @@index([organizationId, createdAt, id])
+}
+
+model Conversation {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String        @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customerId     String?       @db.Uuid
+  leadId         String?       @db.Uuid
+  subject        String        @db.VarChar(200)
+  archivedAt     DateTime?     @db.Timestamptz(3)
+  customer       Customer?     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  lead           Lead?         @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
+  messages       Message[]
+  workflowRuns   WorkflowRun[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId])
+  @@index([organizationId, leadId])
+  @@index([organizationId, createdAt, id])
+}
+
+model Message {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId     String       @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  conversationId     String       @db.Uuid
+  authorMembershipId String?      @db.Uuid
+  role               MessageRole
+  content            String
+  externalReference  String?      @db.VarChar(200)
+  redactedAt         DateTime?    @db.Timestamptz(3)
+  conversation       Conversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Restrict)
+  author             Membership?  @relation("MessageAuthor", fields: [organizationId, authorMembershipId], references: [organizationId, id], onDelete: Restrict)
+  metadata           Json         @default("{}")
+
+  @@unique([organizationId, externalReference])
+  @@unique([organizationId, id])
+  @@index([organizationId, conversationId, createdAt])
+  @@index([organizationId, createdAt, id])
+}
+
+model Agent {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String          @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  key            String          @db.VarChar(100)
+  name           String          @db.VarChar(200)
+  description    String          @default("")
+  active         Boolean         @default(true)
+  version        Int             @default(1)
+  prompts        PromptVersion[]
+  runs           AgentRun[]
+
+  @@unique([organizationId, key])
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt, id])
+}
+
+model AgentRun {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId  String          @db.Uuid
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  agentId         String          @db.Uuid
+  promptVersionId String          @db.Uuid
+  workflowRunId   String          @db.Uuid
+  status          ExecutionStatus @default(QUEUED)
+  model           String?         @db.VarChar(100)
+  correlationId   String          @db.Uuid
+  idempotencyKey  String          @db.VarChar(128)
+  version         Int             @default(1)
+  startedAt       DateTime?       @db.Timestamptz(3)
+  finishedAt      DateTime?       @db.Timestamptz(3)
+  agent           Agent           @relation(fields: [organizationId, agentId], references: [organizationId, id], onDelete: Restrict)
+  prompt          PromptVersion   @relation(fields: [organizationId, promptVersionId, agentId], references: [organizationId, id, agentId], onDelete: Restrict)
+  workflowRun     WorkflowRun     @relation(fields: [organizationId, workflowRunId], references: [organizationId, id], onDelete: Restrict)
+  steps           AgentStep[]
+  usage           AIUsage[]
+  toolCallsUsed   Int             @default(0)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, workflowRunId])
+  @@index([organizationId, agentId, createdAt])
+  @@index([organizationId, promptVersionId])
+  @@index([organizationId, createdAt, id])
+}
+
+model AgentStep {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String          @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  agentRunId     String          @db.Uuid
+  key            String          @db.VarChar(100)
+  position       Int
+  attempt        Int             @default(1)
+  status         ExecutionStatus @default(QUEUED)
+  input          Json            @default("{}")
+  output         Json?
+  fencingToken   Int             @default(0)
+  leaseUntil     DateTime?       @db.Timestamptz(3)
+  version        Int             @default(1)
+  agentRun       AgentRun        @relation(fields: [organizationId, agentRunId], references: [organizationId, id], onDelete: Restrict)
+  toolCalls      ToolCall[]
+
+  @@unique([organizationId, agentRunId, key, attempt])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, leaseUntil])
+  @@index([organizationId, createdAt, id])
+}
+
+model ToolCall {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String          @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  agentStepId    String          @db.Uuid
+  name           String          @db.VarChar(100)
+  arguments      Json            @default("{}")
+  result         Json?
+  status         ExecutionStatus @default(QUEUED)
+  idempotencyKey String          @db.VarChar(128)
+  version        Int             @default(1)
+  agentStep      AgentStep       @relation(fields: [organizationId, agentStepId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, agentStepId])
+  @@index([organizationId, createdAt, id])
+}
+
+model Workflow {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String        @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  key            String        @db.VarChar(100)
+  name           String        @db.VarChar(200)
+  version        Int           @default(1)
+  definition     Json          @default("{}")
+  active         Boolean       @default(true)
+  runs           WorkflowRun[]
+
+  @@unique([organizationId, key, version])
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt, id])
+}
+
+model WorkflowRun {
+  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt               DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId          String          @db.Uuid
+  organization            Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflowId              String          @db.Uuid
+  conversationId          String?         @db.Uuid
+  initiatedByMembershipId String          @db.Uuid
+  status                  ExecutionStatus @default(QUEUED)
+  idempotencyKey          String          @db.VarChar(128)
+  correlationId           String          @db.Uuid
+  version                 Int             @default(1)
+  nextActionAt            DateTime?       @db.Timestamptz(3)
+  workflow                Workflow        @relation(fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Restrict)
+  conversation            Conversation?   @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Restrict)
+  initiatedBy             Membership      @relation("WorkflowInitiator", fields: [organizationId, initiatedByMembershipId], references: [organizationId, id], onDelete: Restrict)
+  agentRuns               AgentRun[]
+  approvals               Approval[]
+  usage                   AIUsage[]
+  outboxEvents            OutboxEvent[]
+  runtimeConfig           Json?
+  automationInput         Json?
+  handoffs                Json            @default("{}")
+  stage                   String          @default("ORCHESTRATOR") @db.VarChar(32)
+  requestHash             String?         @db.Char(64)
+  leaseOwner              String?         @db.Uuid
+  leaseUntil              DateTime?       @db.Timestamptz(3)
+  activeStartedAt         DateTime?       @db.Timestamptz(3)
+  activeDurationMs        Int             @default(0)
+  fencingToken            Int             @default(0)
+  tokensUsed              Int             @default(0)
+  tokensReserved          Int             @default(0)
+  toolCallsUsed           Int             @default(0)
+  lastError               String?         @db.VarChar(100)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, nextActionAt])
+  @@index([organizationId, workflowId])
+  @@index([organizationId, conversationId])
+  @@index([organizationId, initiatedByMembershipId])
+  @@index([organizationId, createdAt, id])
+}
+
+model Approval {
+  id                      String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt               DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId          String         @db.Uuid
+  organization            Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflowRunId           String         @db.Uuid
+  quotationId             String         @db.Uuid
+  quotationVersion        Int
+  requestedByMembershipId String         @db.Uuid
+  decidedByMembershipId   String?        @db.Uuid
+  status                  ApprovalStatus @default(PENDING)
+  version                 Int            @default(1)
+  decisionKey             String?        @db.VarChar(128)
+  requestHash             String?        @db.Char(64)
+  reason                  String?        @db.VarChar(2000)
+  decidedAt               DateTime?      @db.Timestamptz(3)
+  workflowRun             WorkflowRun    @relation(fields: [organizationId, workflowRunId], references: [organizationId, id], onDelete: Restrict)
+  quotation               Quotation      @relation(fields: [organizationId, quotationId], references: [organizationId, id], onDelete: Restrict)
+  requestedBy             Membership     @relation("ApprovalRequester", fields: [organizationId, requestedByMembershipId], references: [organizationId, id], onDelete: Restrict)
+  decidedBy               Membership?    @relation("ApprovalDecider", fields: [organizationId, decidedByMembershipId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, workflowRunId, quotationId])
+  @@unique([organizationId, decisionKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, quotationId])
+  @@index([organizationId, requestedByMembershipId])
+  @@index([organizationId, decidedByMembershipId])
+  @@index([organizationId, createdAt, id])
+}
+
+model AuditLog {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId    String       @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorMembershipId String?      @db.Uuid
+  action            String       @db.VarChar(100)
+  resourceType      String       @db.VarChar(100)
+  resourceId        String       @db.Uuid
+  correlationId     String       @db.VarChar(128)
+  metadata          Json         @default("{}")
+  actor             Membership?  @relation(fields: [organizationId, actorMembershipId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, resourceType, resourceId, createdAt])
+  @@index([organizationId, actorMembershipId])
+  @@index([organizationId, createdAt, id])
+}
+
+model AIUsage {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId    String       @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  agentRunId        String?      @db.Uuid
+  workflowRunId     String?      @db.Uuid
+  provider          String       @db.VarChar(50)
+  model             String       @db.VarChar(100)
+  providerRequestId String?      @db.VarChar(200)
+  inputTokens       Int
+  outputTokens      Int
+  estimatedCost     Decimal?     @db.Decimal(19, 8)
+  currency          String       @db.VarChar(3)
+  agentRun          AgentRun?    @relation(fields: [organizationId, agentRunId], references: [organizationId, id], onDelete: Restrict)
+  workflowRun       WorkflowRun? @relation(fields: [organizationId, workflowRunId], references: [organizationId, id], onDelete: Restrict)
+  usageKnown        Boolean      @default(true)
+  reservedTokens    Int          @default(0)
+
+  @@unique([organizationId, provider, providerRequestId])
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, agentRunId])
+  @@index([organizationId, workflowRunId])
+}
+
+model PromptVersion {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  agentId        String       @db.Uuid
+  version        Int
+  schemaVersion  Int          @default(1)
+  systemPrompt   String
+  model          String?      @db.VarChar(100)
+  agent          Agent        @relation(fields: [organizationId, agentId], references: [organizationId, id], onDelete: Restrict)
+  runs           AgentRun[]
+
+  @@unique([organizationId, agentId, version])
+  @@unique([organizationId, id])
+  @@unique([organizationId, id, agentId])
+  @@index([organizationId, createdAt, id])
+}
+
+model OutboxEvent {
+  deliveryStatus   String       @default("PENDING") @db.VarChar(20)
+  deliveryOwner    String?      @db.Uuid
+  deliveryError    String?      @db.VarChar(100)
+  manualRetries    Int          @default(0)
+  sendStartedAt    DateTime?    @db.Timestamptz(3)
+  sandboxReceipt   String?      @db.VarChar(200)
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  organizationId   String       @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflowRunId    String?      @db.Uuid
+  type             String       @db.VarChar(100)
+  schemaVersion    Int          @default(1)
+  aggregateId      String       @db.Uuid
+  aggregateVersion Int
+  idempotencyKey   String       @db.VarChar(128)
+  payload          Json         @default("{}")
+  availableAt      DateTime     @default(now()) @db.Timestamptz(3)
+  leaseUntil       DateTime?    @db.Timestamptz(3)
+  attempts         Int          @default(0)
+  publishedAt      DateTime?    @db.Timestamptz(3)
+  workflowRun      WorkflowRun? @relation(fields: [organizationId, workflowRunId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, workflowRunId])
+  @@index([deliveryStatus, availableAt, leaseUntil], map: "delivery_pending")
+  @@index([publishedAt, availableAt, leaseUntil])
+  @@index([organizationId, createdAt, id])
+}
